@@ -3,8 +3,11 @@ services:
   # ビルド時にTree/Reference/Rule/Metadataをリレーショナルに書き込む先。
   # 未接続でもパイプライン(knowledge/へのファイル出力)は完走する
   # (src/legal_knowledge_builder/storage/postgres.py 参照)。
+  # pgvector拡張同梱イメージを使用(storage/pgvector_writer.py用、任意の追加
+  # ベクトルインデックス。既定の検索先は引き続きファイルベースのChromaDB)。
+  # 素の postgres:16 イメージには vector 拡張が入っていないので注意。
   postgres:
-    image: postgres:16
+    image: pgvector/pgvector:pg16
     container_name: lkb_postgres
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-lkb}

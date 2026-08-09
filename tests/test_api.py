@@ -111,3 +111,19 @@ def test_rules_endpoint(client):
     response = client.get("/rules", params={"law_id": "999TEST0000000001"})
     assert response.status_code == 200
     assert isinstance(response.json(), list)
+
+
+def test_search_pgvector_backend_returns_503_when_unreachable(client):
+    # このテスト環境にPostgreSQL(pgvector)は無いので、backend=pgvectorは
+    # クラッシュせず503(ChromaDBへの自動フォールバックはしない)になることを確認する。
+    response = client.get("/search", params={"q": "テスト", "backend": "pgvector"})
+    assert response.status_code == 503
+
+
+def test_pgvector_writer_connect_fails_gracefully_when_unreachable():
+    from legal_knowledge_builder.storage.pgvector_writer import PgVectorWriter
+
+    writer = PgVectorWriter("postgresql+psycopg://nouser:nopass@127.0.0.1:1/does_not_exist", connect_timeout=1)
+    assert writer.connect() is False
+    assert writer.write_chunks([]) is False
+    assert writer.search([0.0] * 768) == []

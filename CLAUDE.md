@@ -36,7 +36,7 @@ uv run pytest -q
 
 ## アーキテクチャ (`src/legal_knowledge_builder/`)
 
-`pipeline.py`が`parser → tree_builder → metadata_builder → reference_builder → ontology_builder → rule_builder → validation → storage(postgres/neo4j/vector_index/graph_index) → package`の順にステージを実行するオーケストレータ。各ステージはディレクトリで分離され、入出力は`models/`のpydanticモデルで固定されている。
+`pipeline.py`が`parser → tree_builder → metadata_builder → reference_builder → ontology_builder → rule_builder → validation → storage(postgres/pgvector/neo4j/vector_index/graph_index) → package`の順にステージを実行するオーケストレータ。各ステージはディレクトリで分離され、入出力は`models/`のpydanticモデルで固定されている。
 
 - `parser/`: `lxml`でe-Gov XMLを`LawXmlDocument`(要素ツリー+ファイル名由来のメタ情報)に変換。`law_schema.py`にタグ分類定数、`xml_parser.py`の`element_text()`が振り仮名(`Ruby`/`Rt`)を除いたテキスト抽出を担う。
 - `tree_builder/`: `LawXmlDocument` → 階層`LawTree`(安定node_id付き)。`navigate.py`が祖先/兄弟探索・Num引きのヘルパーを提供(Reference Builder等から利用)。
@@ -45,9 +45,18 @@ uv run pytest -q
 - `ontology_builder/`: 構造由来のクラス階層 + 建築法規シード概念辞書(`seed_concepts.py`: 建築物/敷地/道路/容積率/建蔽率/防火地域等)によるキーワードgrounding。
 - `rule_builder/`: `numeric_patterns.py`で数値(漢数字含む)+単位+比較演算子、義務/禁止/例外の言い回しを抽出し、confidence付き`Rule`を生成。
 - `validation/`: 構造整合性・参照整合性・ルール妥当性のチェックと、時点日付ベースの差分(diff)。
-- `storage/`: `postgres.py`(SQLAlchemy)、`neo4j_writer.py`(公式driver)、`vector_index.py`(ChromaDB PersistentClient + `sentence-transformers`の`multilingual-e5-base`、ローカル埋め込み・APIキー不要)、`graph_index.py`(NetworkXでcontainment+reference+ontologyを統合しnode-link JSON/GraphMLに出力)。
+- `storage/`: `embeddings.py`(チャンク構築+埋め込み計算を共通化する層。`EmbeddingModel`と`compute_embedded_chunks()`。埋め込み計算は重いのでChromaDB/pgvectorの両方でこの1回分の結果を使い回す)、`postgres.py`(SQLAlchemy、laws/tree_nodes/reference_edges/rules)、`pgvector_writer.py`(PostgreSQLへの追加ベクトルインデックス、任意。下記「pgvector(任意)」参照)、`neo4j_writer.py`(公式driver)、`vector_index.py`(ChromaDB PersistentClient、既定の検索先・DBサーバー不要)、`graph_index.py`(NetworkXでcontainment+reference+ontologyを統合しnode-link JSON/GraphMLに出力)。
 - `package/`: 上記すべての出力を検証し、`knowledge/metadata/manifest.json`と`knowledge/version/vX.Y.Z/`スナップショットを生成して完了とする。
-- `api/`: `knowledge/`をビルド後に読み取り専用で公開するFastAPIサービス(`app.py`)とそのデータ読み込み層(`store.py`)。Builderパイプラインとは完全に別プロセスで動く(`cli.py`の`serve`コマンド)。bim-aiagent01側は`backend/src/backend/legal_mcp/client.py`からこのAPIをHTTPで呼ぶだけで、埋め込みモデル等の重い依存を持ち込まない(`archicad_mcp`と同じ「別サービス+HTTPクライアント」構成)。エンドポイント: `/health` `/laws` `/search` `/article` `/tree/{law_id}` `/rules` `/reference`。
+- `api/`: `knowledge/`をビルド後に読み取り専用で公開するFastAPIサービス(`app.py`)とそのデータ読み込み層(`store.py`)。Builderパイプラインとは完全に別プロセスで動く(`cli.py`の`serve`コマンド)。bim-aiagent01側は`backend/src/backend/legal_mcp/client.py`からこのAPIをHTTPで呼ぶだけで、埋め込みモデル等の重い依存を持ち込まない(`archicad_mcp`と同じ「別サービス+HTTPクライアント」構成)。エンドポイント: `/health` `/laws` `/search`(`backend=chroma|pgvector`) `/article` `/tree/{law_id}` `/rules` `/reference`。
+
+### pgvector(任意)
+
+ChromaDBを置き換えるものではなく、既存のPostgreSQL(`storage/postgres.py`)に埋め込みも書き込む追加オプション(2026-08-09追加)。構造化データ(ルール・引用関係)とベクトルを同じDBでJOINしたい場合向け。
+
+- `docker-compose.yml`のpostgresサービスは`pgvector/pgvector:pg16`イメージを使う(公式`postgres:16`にはvector拡張が無いため)。`PgVectorWriter.connect()`が`CREATE EXTENSION IF NOT EXISTS vector`を実行する。
+- 埋め込み次元は`pgvector_writer.py`の`EMBEDDING_DIMENSION = 768`に**ハードコード**している(`intfloat/multilingual-e5-base`の次元数)。埋め込みモデルを変更する場合はここも合わせて変更し、テーブルを作り直す必要がある。
+- `pipeline.py`は埋め込みを1回だけ計算(`compute_embedded_chunks()`)し、ChromaDB(`VectorIndexWriter.write_chunks()`)とpgvector(`PgVectorWriter.write_chunks()`、`use_db=True`かつ接続できた場合のみ)の両方に同じ結果を書き込む。
+- `/search`は既定で`backend=chroma`(常に使える)。`backend=pgvector`を明示した場合のみPostgreSQLへ接続し、失敗時はChromaDBへの自動フォールバックはせず`503`を返す(呼び出し元に選択させる機能なので失敗を隠さない設計)。
 
 ## テストのパターン
 

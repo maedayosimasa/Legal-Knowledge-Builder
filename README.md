@@ -70,13 +70,15 @@ curl "http://127.0.0.1:8100/laws"
 
 bim-aiagent01側は`.env`の`LEGAL_API_URL`(既定 `http://127.0.0.1:8100`)でこのAPIを参照する(backendの`legal_mcp/client.py`、フロントエンドの「法令検索」タブ)。
 
-## PostgreSQL / Neo4j (任意)
+## PostgreSQL / Neo4j / pgvector (任意)
 
 ```bash
 docker compose up -d
 ```
 
 未起動・未接続でもパイプラインは警告を出して継続し、`knowledge/`へのファイル出力は必ず完走する(`storage/postgres.py` / `storage/neo4j_writer.py` 参照)。
+
+PostgreSQLには`pgvector/pgvector:pg16`イメージ(pgvector拡張同梱)を使っている。接続できれば、ChromaDBに書き込むのと同じ埋め込みをPostgreSQLにも書き込み(`storage/pgvector_writer.py`)、`/search?backend=pgvector`で使える。**既定の検索先はあくまでChromaDB(ファイルベース、DB不要)のまま**で、pgvectorは構造化データ(ルール・引用関係)とベクトルを1つのDBでJOINしたい場合の追加オプション。
 
 ## テスト
 

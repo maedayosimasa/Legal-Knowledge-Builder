@@ -18,12 +18,21 @@ from legal_knowledge_builder.models.ontology import Ontology
 from legal_knowledge_builder.models.reference import ReferenceEdge
 from legal_knowledge_builder.models.rule import Rule
 from legal_knowledge_builder.models.tree import LawTree
+from legal_knowledge_builder.storage.embeddings import EmbeddingModel
 
 logger = logging.getLogger("legal_knowledge_builder.api.store")
 
 
 class KnowledgeNotBuiltError(RuntimeError):
     """knowledge/ が未ビルド(manifest.jsonが無い)場合に送出する。"""
+
+
+class PgVectorUnavailableError(RuntimeError):
+    """pgvector検索を要求されたがPostgreSQL(pgvector拡張)に接続できない場合に送出する。
+
+    既定の検索先(ChromaDB、ファイルベース)は常に使えるため、これは
+    `backend=pgvector`を明示的に指定した場合のみ発生する。
+    """
 
 
 class KnowledgeStore:
@@ -41,7 +50,8 @@ class KnowledgeStore:
         self._ontology: Ontology | None = None
 
         self._chroma_collection = None
-        self._embedding_model = None
+        self._embedding_model: EmbeddingModel | None = None
+        self._pgvector_writer = None
 
     # --- manifest / laws -------------------------------------------------
 
@@ -122,20 +132,17 @@ class KnowledgeStore:
             self._chroma_collection = client.get_collection("legal_articles")
         return self._chroma_collection
 
-    def _get_embedding_model(self):
+    def _get_embedding_model(self) -> EmbeddingModel:
         if self._embedding_model is None:
-            from sentence_transformers import SentenceTransformer
-
             logger.info("埋め込みモデルを読み込んでいます: %s", self.embedding_model_name)
-            self._embedding_model = SentenceTransformer(self.embedding_model_name)
+            self._embedding_model = EmbeddingModel(self.embedding_model_name)
         return self._embedding_model
 
     def search(self, query: str, top_k: int = 5, law_id: str | None = None) -> list[dict]:
+        """既定の検索(ChromaDB、ファイルベース。DBサーバー不要)。"""
         collection = self._get_chroma_collection()
         model = self._get_embedding_model()
-        # multilingual-e5系の規約: クエリ側には "query: " を付ける
-        # (vector_index.py側でドキュメントに "passage: " を付けているのと対になる)。
-        query_embedding = model.encode([f"query: {query}"]).tolist()
+        query_embedding = [model.embed_query(query)]
 
         where = {"law_id": law_id} if law_id else None
         results = collection.query(query_embeddings=query_embedding, n_results=top_k, where=where)
@@ -157,6 +164,42 @@ class KnowledgeStore:
                     "citation": meta.get("citation"),
                     "text": node.text if node else None,
                     "distance": distance,
+                }
+            )
+        return hits
+
+    def search_pgvector(self, query: str, top_k: int = 5, law_id: str | None = None) -> list[dict]:
+        """任意の追加検索先(PostgreSQL+pgvector)。接続できない場合は
+        `PgVectorUnavailableError`を送出する(ChromaDBへは自動フォールバックしない
+        — 呼び出し元に明示的に選ばせるための機能なので、失敗を隠さない)。
+        """
+        if self._pgvector_writer is None:
+            from legal_knowledge_builder.config import SETTINGS
+            from legal_knowledge_builder.storage.pgvector_writer import PgVectorWriter
+
+            writer = PgVectorWriter(SETTINGS.postgres_url)
+            if not writer.connect():
+                raise PgVectorUnavailableError(
+                    "PostgreSQL(pgvector拡張)に接続できません。"
+                    "docker compose up -d でpostgresを起動しているか確認してください。"
+                )
+            self._pgvector_writer = writer
+
+        model = self._get_embedding_model()
+        query_embedding = model.embed_query(query)
+        rows = self._pgvector_writer.search(query_embedding, top_k=top_k, law_id=law_id)
+
+        hits: list[dict] = []
+        for row in rows:
+            law_meta = self.law_by_id.get(row["law_id"])
+            hits.append(
+                {
+                    "node_id": row["node_id"],
+                    "law_id": row["law_id"],
+                    "law_title": law_meta.law_title if law_meta else row["law_id"],
+                    "citation": row["citation"],
+                    "text": row["text"],
+                    "distance": row["distance"],
                 }
             )
         return hits

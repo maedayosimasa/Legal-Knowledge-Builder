@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from legal_knowledge_builder.api.store import KnowledgeNotBuiltError, KnowledgeStore
+from legal_knowledge_builder.api.store import KnowledgeNotBuiltError, KnowledgeStore, PgVectorUnavailableError
 from legal_knowledge_builder.config import KNOWLEDGE_DIR, SETTINGS
 from legal_knowledge_builder.models.metadata import LawMetadata
 from legal_knowledge_builder.models.reference import ReferenceEdge
@@ -109,10 +109,20 @@ def search(
     q: str = Query(..., min_length=1, description="検索クエリ(自然文可)"),
     top_k: int = Query(5, ge=1, le=50),
     law_id: str | None = Query(None, description="法令idで絞り込む(任意)"),
+    backend: str = Query(
+        "chroma",
+        pattern="^(chroma|pgvector)$",
+        description="chroma(既定、ファイルベースでDB不要)またはpgvector(PostgreSQL、任意・要接続)",
+    ),
 ) -> SearchResponse:
     try:
-        hits = store.search(q, top_k=top_k, law_id=law_id)
+        if backend == "pgvector":
+            hits = store.search_pgvector(q, top_k=top_k, law_id=law_id)
+        else:
+            hits = store.search(q, top_k=top_k, law_id=law_id)
     except KnowledgeNotBuiltError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except PgVectorUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 - 埋め込みモデル未DL等、初回失敗要因が多岐にわたる
         logger.exception("検索に失敗しました")

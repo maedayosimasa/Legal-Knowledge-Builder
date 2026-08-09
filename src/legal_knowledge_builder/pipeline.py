@@ -1,11 +1,12 @@
 """パイプラインオーケストレータ。
 
 XML Parser → Tree Builder → Reference Builder → Metadata Builder → Ontology Builder
-→ Rule Builder → Validation → PostgreSQL/Neo4j(任意) → GraphRAG/VectorRAG
+→ Rule Builder → Validation → PostgreSQL/pgvector/Neo4j(任意) → GraphRAG/VectorRAG
 → Knowledge Package、の順にステージを実行する。
 
-PostgreSQL/Neo4jは未接続でも警告を出してスキップし、`knowledge/`へのファイル出力は
-必ず完走する。
+PostgreSQL/pgvector/Neo4jは未接続でも警告を出してスキップし、`knowledge/`への
+ファイル出力(ChromaDBベースのVectorRAGを含む)は必ず完走する。埋め込みは
+ChromaDB/pgvectorの両方で使い回すため1回だけ計算する(`storage/embeddings.py`)。
 """
 
 from __future__ import annotations
@@ -26,7 +27,9 @@ from legal_knowledge_builder.parser.xml_parser import parse_law_xml
 from legal_knowledge_builder.reference_builder.builder import build_reference_graph
 from legal_knowledge_builder.rule_builder.builder import build_rules
 from legal_knowledge_builder.storage import graph_index as graph_index_mod
+from legal_knowledge_builder.storage.embeddings import EmbeddingModel, compute_embedded_chunks
 from legal_knowledge_builder.storage.neo4j_writer import Neo4jWriter
+from legal_knowledge_builder.storage.pgvector_writer import PgVectorWriter
 from legal_knowledge_builder.storage.postgres import PostgresWriter
 from legal_knowledge_builder.storage.vector_index import VectorIndexWriter
 from legal_knowledge_builder.tree_builder.builder import build_law_tree
@@ -106,12 +109,33 @@ def run_pipeline(
         validation_report.unresolved_reference_rate * 100,
     )
 
+    # 埋め込みはChromaDB/pgvectorの両方で使い回すため、ここで1回だけ計算する。
+    embedded_chunks = []
+    if not skip_vector_index:
+        try:
+            embedding_model = EmbeddingModel(SETTINGS.embedding_model)
+            embedded_chunks = compute_embedded_chunks(trees, metadata_by_law_id, embedding_model)
+            logger.info("埋め込み計算完了: %d件", len(embedded_chunks))
+        except Exception as exc:  # noqa: BLE001 - 初回はネットワーク接続が必要等、失敗要因が多岐にわたる
+            logger.warning(
+                "埋め込みモデル(%s)の読み込みに失敗しました(初回はネットワーク接続が必要です): %s",
+                SETTINGS.embedding_model,
+                exc,
+            )
+
     # 8/9. Storage(任意)
     if use_db:
         pg_writer = PostgresWriter(SETTINGS.postgres_url)
         if pg_writer.connect():
             if pg_writer.write(metadata_by_law_id, trees, references_by_law, rules):
                 logger.info("PostgreSQLへの書き込み完了")
+
+        # pgvector(任意の追加ベクトルインデックス。ChromaDBを置き換えるものではない)
+        if embedded_chunks:
+            pgvector_writer = PgVectorWriter(SETTINGS.postgres_url)
+            if pgvector_writer.connect():
+                if pgvector_writer.write_chunks(embedded_chunks):
+                    logger.info("pgvectorへの書き込み完了")
 
         neo4j_writer = Neo4jWriter(SETTINGS.neo4j_uri, SETTINGS.neo4j_user, SETTINGS.neo4j_password)
         if neo4j_writer.connect():
@@ -124,10 +148,10 @@ def run_pipeline(
     graph_index_mod.write_graph_index(graph, knowledge_dir / "graph_index")
     logger.info("GraphRAGインデックス構築完了: ノード%d件 エッジ%d件", graph.number_of_nodes(), graph.number_of_edges())
 
-    # VectorRAG
-    if not skip_vector_index:
+    # VectorRAG(ChromaDB。knowledge/への出力なのでuse_dbに関係なく常に書く)
+    if embedded_chunks:
         vector_writer = VectorIndexWriter(knowledge_dir / "vector_index", SETTINGS.embedding_model)
-        vector_writer.build(trees, metadata_by_law_id)
+        vector_writer.write_chunks(embedded_chunks)
 
     # Knowledge Package
     package_builder.write_legal_tree(knowledge_dir, trees)
