@@ -82,6 +82,23 @@ ChromaDBを置き換えるものではなく、既存のPostgreSQL(`storage/post
 - **`Modality`拡張**: 従来のobligation/prohibition/permission/exception/definitionの5種に、実データで検証した上で**PENALTY(罰金/懲役)・EXEMPTION(適用しない、EXCEPTIONとは異なり規定全体の適用除外)・RELAXATION(緩和)・SCOPE(適用範囲・準用)・CALCULATION(算定する/計算する等、数式定義の目印)**を追加(いずれも追加前はmodality=Noneだった条項が大半、実データで各16〜147件)。`_MODALITY_PATTERNS`の判定順序はこれらの具体的なマーカーを一般的なOBLIGATION/PERMISSIONより先に置く(例:「緩和することができる」は`することができる`ではなくRELAXATIONとして判定されるべきため)。
 - **`CategoricalCondition`**: 数値条件(`NumericCondition`)では表現できない、Ontology概念(建築物/開発行為等、`seed_concepts.py`の38概念)の限定・除外条件(「特定木造建築物に限る」「用途変更をする建築物を除く」)。自由文の列挙(「A、B又はC」)を汎用的に抽出しようとすると誤検出が多く(引用条文リストの誤爆等)実用に耐えなかったため、既存のOntology語彙(label/alias)に限定してマッチさせる設計にした(`rule_builder/builder.py`の`_build_categorical_term_map`/`_extract_categorical_conditions`、実データで75件)。
 
+### BIM対応Metadata(2026-08-10追加: `ConceptNode.bim_mapping`)
+
+ユーザー提案の④BIM対応Metadataに対応する最初の実装。着手前にExplore agentで`bim-aiagent01`の実コード・実SQLite(`bim_cache.db`、実案件データ)を調査し、以下を確認した上で設計した:
+
+- **Entity語彙に独自enumは無い**。Archicad Tapir APIの`type`文字列をそのまま素通しする設計(`archicad_mcp/tapir.py`)。実データでは`Room`は1件も存在せず(`Zone`のみ)、`Stair`はTapirが詳細を返さない(bboxのみ、実データ2件)。
+- **単位の不整合**: ジオメトリ座標はmm統一だが、`archicad_details.width/height`(ドア幅等)はメートルのまま変換されず、単位を示すフィールドも無い。
+- **関係語彙はadjacent/connectsの2種のみ**(`graph/relation_rules.py`)。`contains`/`opens_to`等は存在しない。
+- 唯一の一貫したID体系は`guid`。
+- `engine/code_engine.py`が採光比(1/7)とドア幅(0.8m)の2チェックを「定数+比較+免責文言」で実装済み(法的適合保証ではない参考値)。
+
+この実態を踏まえ、ユーザー提案にあった「Canonical BIM Concept→Archicad/IFC/Revit複数実装へのMapping Layer」は、bim-aiagent01がArchicad以外を一切扱っていない現時点では時期尚早と判断し、**bim-aiagent01の実語彙に直接マッピングする縮小版**で実装した(ユーザー確認済み)。`models/ontology.py`の`BimMapping`/`BimPropertyRequirement`が`ConceptNode.bim_mapping`として保持する。
+
+- `bim_entity_types`はbim-aiagent01が実際に使うtype文字列をそのまま使う(独自リネームしない)。
+- 38概念のうち、物理的なBIM要素に対応するもの(`opening`/`daylighting`/`stairs`/`barrier_free`/`floor_area`)だけに付与し、手続き・地域地区概念(建築確認・用途地域等)には付与しない(該当するBIM要素が存在しないため、force-fitしない)。
+- `daylighting`は`relation_dependent=True`(Room/Zone-Windowの`adjacent`関係が必要)。これは`code_engine.py`の`check_daylighting()`と同じ構造。
+- 各`notes`にbim-aiagent01側の実装上の制約(単位・実データの有無等)を明記する。
+
 ## テストのパターン
 
 `tests/fixtures/`に実XMLから抜粋した小さなサンプル(例: 建築基準法第四十三条)を置き、各stageのunit testで使う。`tests/test_pipeline_integration.py`は縮小サンプルで全ステージを通しで実行し、`knowledge/`相当の出力構造が生成されることを確認する。
