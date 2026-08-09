@@ -66,6 +66,9 @@ uv run legal-knowledge-builder serve --port 8100
 curl "http://127.0.0.1:8100/search?q=敷地が道路に接する長さの基準は?&top_k=5"
 curl "http://127.0.0.1:8100/article?law_id=325AC0000000201&num=43"
 curl "http://127.0.0.1:8100/laws"
+
+# GraphRAG: ある条文から引用・被引用・関連概念を辿る(containment+reference_graph+ontologyを統合したグラフ)
+curl "http://127.0.0.1:8100/graph/neighbors?node_id=325AC0000000201:Law:MP%231:Ch3:Sec2:Art43:Para1&depth=1"
 ```
 
 bim-aiagent01側は`.env`の`LEGAL_API_URL`(既定 `http://127.0.0.1:8100`)でこのAPIを参照する(backendの`legal_mcp/client.py`、フロントエンドの「法令検索」タブ)。

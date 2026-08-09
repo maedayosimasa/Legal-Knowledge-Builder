@@ -56,7 +56,9 @@ class VectorIndexWriter:
         ids = [c.node_id for c in chunks]
         texts = [c.text for c in chunks]
         embeddings = [c.embedding for c in chunks]
-        metadatas = [{"law_id": c.law_id, "node_type": c.node_type, "citation": c.citation} for c in chunks]
+        metadatas = [
+            {"law_id": c.law_id, "node_type": c.node_type, "citation": c.citation, "body": c.body} for c in chunks
+        ]
 
         for i in range(0, len(ids), _UPSERT_BATCH_SIZE):
             collection.upsert(

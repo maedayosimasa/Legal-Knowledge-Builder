@@ -102,12 +102,14 @@ class PackageLoader:
 
         chunks: list[EmbeddedChunk] = []
         for node_id, embedding, meta, document in zip(ids, embeddings, metadatas, documents):
+            meta = meta or {}
             chunks.append(
                 EmbeddedChunk(
                     node_id=node_id,
-                    law_id=(meta or {}).get("law_id", ""),
-                    node_type=(meta or {}).get("node_type", ""),
-                    citation=(meta or {}).get("citation", ""),
+                    law_id=meta.get("law_id", ""),
+                    node_type=meta.get("node_type", ""),
+                    citation=meta.get("citation", ""),
+                    body=meta.get("body", document),
                     text=document,
                     embedding=[float(x) for x in embedding],
                 )

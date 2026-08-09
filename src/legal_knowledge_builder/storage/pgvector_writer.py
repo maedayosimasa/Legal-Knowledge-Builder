@@ -45,7 +45,10 @@ class TreeNodeEmbeddingRow(Base):
     law_id: Mapped[str] = mapped_column(String(64), index=True)
     node_type: Mapped[str] = mapped_column(String(32))
     citation: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    """本文(citationを含まない)。検索結果表示用。"""
     text: Mapped[str] = mapped_column(Text)
+    """埋め込み対象の全文(citation + 本文)。"""
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIMENSION))
 
 
@@ -85,6 +88,7 @@ class PgVectorWriter:
                             law_id=chunk.law_id,
                             node_type=chunk.node_type,
                             citation=chunk.citation,
+                            body=chunk.body,
                             text=chunk.text,
                             embedding=chunk.embedding,
                         )
@@ -115,7 +119,7 @@ class PgVectorWriter:
                     "node_id": entity.node_id,
                     "law_id": entity.law_id,
                     "citation": entity.citation,
-                    "text": entity.text,
+                    "text": entity.body,
                     "distance": float(distance_value),
                 }
                 for entity, distance_value in rows

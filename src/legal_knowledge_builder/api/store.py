@@ -52,6 +52,7 @@ class KnowledgeStore:
         self._chroma_collection = None
         self._embedding_model: EmbeddingModel | None = None
         self._pgvector_writer = None
+        self._graph_index = None
 
     # --- manifest / laws -------------------------------------------------
 
@@ -153,8 +154,6 @@ class KnowledgeStore:
         distances = results["distances"][0] if results.get("distances") else []
         for node_id, meta, distance in zip(ids, metadatas, distances):
             law_id_hit = meta.get("law_id")
-            tree = self.get_tree(law_id_hit) if law_id_hit else None
-            node = tree.get(node_id) if tree else None
             law_meta = self.law_by_id.get(law_id_hit)
             hits.append(
                 {
@@ -162,7 +161,12 @@ class KnowledgeStore:
                     "law_id": law_id_hit,
                     "law_title": law_meta.law_title if law_meta else law_id_hit,
                     "citation": meta.get("citation"),
-                    "text": node.text if node else None,
+                    # チャンク化時に埋め込んだ本文をそのまま返す(木構造から
+                    # node.textを再取得すると、別表の行単位チャンク(TableRow)は
+                    # 自身のtextを持たない=Noneになってしまうため。
+                    # bodyが無い古いインデックス(移行前)向けにcitation由来の
+                    # フォールバックは持たない — build allの再実行を促す。
+                    "text": meta.get("body"),
                     "distance": distance,
                 }
             )
@@ -215,3 +219,62 @@ class KnowledgeStore:
             return None
         articles_by_num = index_by_type_and_num(tree, NodeType.ARTICLE)
         return articles_by_num.get(article_num)
+
+    # --- GraphRAG(graph_index) --------------------------------------------
+    # containment(HAS_CHILD/BELONGS_TO)+reference_graph+ontologyを統合した
+    # graph_index/graph.jsonをロードし、ノードを起点にした多段階の隣接探索を
+    # 提供する。構築はしていたがAPIから一度も参照していなかった機能
+    # (2026-08-10追加)。
+
+    def _get_graph_index(self):
+        if self._graph_index is None:
+            import networkx as nx
+
+            path = self.knowledge_dir / "graph_index" / "graph.json"
+            if not path.exists():
+                logger.warning("graph_index/graph.json が見つかりません: %s", path)
+                self._graph_index = nx.MultiDiGraph()
+            else:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                self._graph_index = nx.node_link_graph(data)
+        return self._graph_index
+
+    def graph_neighbors(self, node_id: str, depth: int = 1, edge_types: list[str] | None = None) -> dict:
+        """node_idを起点に、depth段階までの隣接ノード・エッジを幅優先探索で集める。
+
+        edge_typesを指定すると、そのedge_type(contains/reference/mentions/
+        isA/partOf)のみを辿る(未指定なら全種別)。入次・出次の両方向を辿る
+        (例: あるルールの根拠条文だけでなく、その条文を引用している側も
+        一度に把握できるようにするため)。
+        """
+        graph = self._get_graph_index()
+        if node_id not in graph:
+            return {"nodes": [], "edges": []}
+
+        visited_nodes = {node_id}
+        edges_out: list[dict] = []
+        frontier = {node_id}
+
+        for _ in range(max(depth, 0)):
+            next_frontier: set[str] = set()
+            for current in frontier:
+                for _, target, data in graph.out_edges(current, data=True):
+                    if edge_types and data.get("edge_type") not in edge_types:
+                        continue
+                    edges_out.append({"source": current, "target": target, **data})
+                    if target not in visited_nodes:
+                        visited_nodes.add(target)
+                        next_frontier.add(target)
+                for source, _, data in graph.in_edges(current, data=True):
+                    if edge_types and data.get("edge_type") not in edge_types:
+                        continue
+                    edges_out.append({"source": source, "target": current, **data})
+                    if source not in visited_nodes:
+                        visited_nodes.add(source)
+                        next_frontier.add(source)
+            frontier = next_frontier
+            if not frontier:
+                break
+
+        nodes_out = [{"id": n, **graph.nodes[n]} for n in visited_nodes]
+        return {"nodes": nodes_out, "edges": edges_out}

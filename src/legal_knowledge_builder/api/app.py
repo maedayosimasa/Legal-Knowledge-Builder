@@ -176,3 +176,22 @@ def get_reference(law_id: str = Query(...), node_id: str = Query(...)) -> dict[s
     outgoing = [e for e in store.get_references(law_id) if e.from_node_id == node_id]
     incoming = store.get_incoming_references(law_id, node_id)
     return {"outgoing": outgoing, "incoming": incoming}
+
+
+@app.get("/graph/neighbors")
+def graph_neighbors(
+    node_id: str = Query(..., description="起点ノードid(条文node_idまたは'concept:xxx')"),
+    depth: int = Query(1, ge=1, le=3, description="何ホップ辿るか(既定1、最大3)"),
+    edge_types: str | None = Query(
+        None, description="カンマ区切りで絞り込み(contains,reference,mentions,isA,partOf)。未指定なら全種別"
+    ),
+) -> dict:
+    """graph_index(containment+reference_graph+ontologyを統合したグラフ)を
+    起点ノードからdepth段階まで幅優先探索する(GraphRAGの多段階検索)。
+    """
+    types = [t.strip() for t in edge_types.split(",") if t.strip()] if edge_types else None
+    try:
+        return store.graph_neighbors(node_id, depth=depth, edge_types=types)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("グラフ探索に失敗しました")
+        raise HTTPException(status_code=500, detail=f"グラフ探索に失敗しました: {exc}") from exc

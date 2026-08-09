@@ -47,9 +47,21 @@ uv run pytest -q
 - `ontology_builder/`: 構造由来のクラス階層 + 建築法規シード概念辞書(`seed_concepts.py`: 建築物/敷地/道路/容積率/建蔽率/防火地域等)によるキーワードgrounding。
 - `rule_builder/`: `numeric_patterns.py`で数値(漢数字含む)+単位+比較演算子、義務/禁止/例外の言い回しを抽出し、confidence付き`Rule`を生成。
 - `validation/`: 構造整合性・参照整合性・ルール妥当性のチェックと、時点日付ベースの差分(diff)。
-- `storage/`: `embeddings.py`(チャンク構築+埋め込み計算を共通化する層。`EmbeddingModel`と`compute_embedded_chunks()`。埋め込み計算は重いのでChromaDB/pgvectorの両方でこの1回分の結果を使い回す)、`postgres.py`(SQLAlchemy、laws/tree_nodes/reference_edges/rules)、`pgvector_writer.py`(PostgreSQLへの追加ベクトルインデックス、任意。下記「pgvector(任意)」参照)、`neo4j_writer.py`(公式driver)、`vector_index.py`(ChromaDB PersistentClient、既定の検索先・DBサーバー不要)、`graph_index.py`(NetworkXでcontainment+reference+ontologyを統合しnode-link JSON/GraphMLに出力)。
+- `storage/`: `embeddings.py`(チャンク構築+埋め込み計算を共通化する層。`EmbeddingModel`と`compute_embedded_chunks()`。埋め込み計算は重いのでChromaDB/pgvectorの両方でこの1回分の結果を使い回す。チャンク化・見出し生成の詳細は下記「チャンク化と見出し(citation)の設計」参照)、`postgres.py`(SQLAlchemy、laws/tree_nodes/reference_edges/rules)、`pgvector_writer.py`(PostgreSQLへの追加ベクトルインデックス、任意。下記「pgvector(任意)」参照)、`neo4j_writer.py`(公式driver)、`vector_index.py`(ChromaDB PersistentClient、既定の検索先・DBサーバー不要)、`graph_index.py`(NetworkXでcontainment+reference+ontologyを統合しnode-link JSON/GraphMLに出力)。
 - `package/`: `builder.py`が上記すべての出力を検証し`knowledge/metadata/manifest.json`と`knowledge/version/vX.Y.Z/`スナップショットを生成する(build時、書き込み側)。`loader.py`はその逆方向(`knowledge/`のファイル→build時と同じ形のPython値)で、`cli.py`の`load`コマンドが使う(読み込み側)。`PackageLoader.load_embedded_chunks()`は`vector_index/`のChromaDBから埋め込みをそのまま`collection.get(include=["embeddings",...])`で読み出す(埋め込みモデルは一切ロードしない)。
-- `api/`: `knowledge/`をビルド後に読み取り専用で公開するFastAPIサービス(`app.py`)とそのデータ読み込み層(`store.py`)。Builderパイプラインとは完全に別プロセスで動く(`cli.py`の`serve`コマンド)。bim-aiagent01側は`backend/src/backend/legal_mcp/client.py`からこのAPIをHTTPで呼ぶだけで、埋め込みモデル等の重い依存を持ち込まない(`archicad_mcp`と同じ「別サービス+HTTPクライアント」構成)。エンドポイント: `/health` `/laws` `/search`(`backend=chroma|pgvector`) `/article` `/tree/{law_id}` `/rules` `/reference`。
+- `api/`: `knowledge/`をビルド後に読み取り専用で公開するFastAPIサービス(`app.py`)とそのデータ読み込み層(`store.py`)。Builderパイプラインとは完全に別プロセスで動く(`cli.py`の`serve`コマンド)。bim-aiagent01側は`backend/src/backend/legal_mcp/client.py`からこのAPIをHTTPで呼ぶだけで、埋め込みモデル等の重い依存を持ち込まない(`archicad_mcp`と同じ「別サービス+HTTPクライアント」構成)。エンドポイント: `/health` `/laws` `/search`(`backend=chroma|pgvector`) `/article` `/tree/{law_id}` `/rules` `/reference` `/graph/neighbors`(下記参照)。
+
+### チャンク化と見出し(citation)の設計(2026-08-10改修)
+
+`format_citation()`(`storage/embeddings.py`)は「祖先に条(Article)があるか」で見出しを組み立てるが、別表(`AppdxTable`)・附則(`SupplProvision`)はいずれも`LawBody`直下の要素で条の子ではないため、素朴に実装すると見出しが壊れる。優先順位は **条 → 附則 → 別表 → (どれでもなければ法令名のみ)**。附則配下は`SupplProvisionLabel`(「附則」)を明示し、「建築基準法 第1項」のように本則の条文であるかのような誤表示を避ける。別表配下は`AppdxTable`の`title`(別表第一等)+`caption`(関連条文)を使う。
+
+別表のセル(`TableColumn`)は単体でチャンク化しない。「二百平方メートル以上」のようなセル単体では何の基準か分からないため、`TableRow`単位でその行の全列を` | `連結し、さらに表の先頭行(見出し行であることが多い)を「見出し: 」として文脈添付する(`_table_row_chunks()`)。この結果、埋め込み対象は`TableColumn`13,235件から`TableRow`3,629件に集約される(セルの個別ルール抽出自体はrule_builderが引き続き`TableColumn`単位で行うため影響しない)。
+
+`TextChunk`/`EmbeddedChunk`は`text`(citation+本文、埋め込み対象)とは別に`body`(本文のみ)を持つ。`TableRow`チャンクは自分自身の`.text`を持たない(子の`TableColumn`が持つ)ため、検索結果の表示には木構造から`node.text`を再取得するのではなく、埋め込み時に確定した`body`をChromaDBのmetadata・pgvectorの列にそのまま保存し、そこから返す(`api/store.py`の`search()`/`search_pgvector()`)。
+
+### GraphRAG(`/graph/neighbors`、2026-08-10追加)
+
+`graph_index/graph.json`(containment+reference_graph+ontologyを統合したグラフ)は以前から構築していたが、検索APIのどのエンドポイントからも参照されておらず、実質未使用だった。`KnowledgeStore.graph_neighbors(node_id, depth, edge_types)`が`networkx`をロードし、起点ノードから指定ホップ数まで入次・出次の両方向を幅優先探索する(`edge_types`で`contains`/`reference`/`mentions`/`isA`/`partOf`を絞り込み可能)。ある条文の根拠条文・引用元・関連概念を一度に把握できる(実データで19MBのgraph.jsonを0.3秒程度でロード・探索できることを確認済み)。
 
 ### pgvector(任意)
 

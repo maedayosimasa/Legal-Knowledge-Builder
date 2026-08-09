@@ -127,3 +127,36 @@ def test_pgvector_writer_connect_fails_gracefully_when_unreachable():
     assert writer.connect() is False
     assert writer.write_chunks([]) is False
     assert writer.search([0.0] * 768) == []
+
+
+def test_store_graph_neighbors_follows_reference_and_containment(store):
+    # law_a(999TEST0000000001)の第二条の二は「前条」(第二条)を引用しており、
+    # 第二条自身は第一項の下に号(Item)を包含している。1ホップで両方拾えること。
+    node_id = "999TEST0000000001:Law:MP#1:Ch1:Art2_2:Para1"
+    result = store.graph_neighbors(node_id, depth=1)
+    edge_types = {e["edge_type"] for e in result["edges"]}
+    assert "reference" in edge_types
+    targets = {e["target"] for e in result["edges"]}
+    assert "999TEST0000000001:Law:MP#1:Ch1:Art2" in targets
+
+
+def test_store_graph_neighbors_unknown_node_returns_empty(store):
+    result = store.graph_neighbors("does-not-exist", depth=1)
+    assert result == {"nodes": [], "edges": []}
+
+
+def test_store_graph_neighbors_edge_type_filter(store):
+    node_id = "999TEST0000000001:Law:MP#1:Ch1:Art2_2:Para1"
+    result = store.graph_neighbors(node_id, depth=1, edge_types=["contains"])
+    assert all(e["edge_type"] == "contains" for e in result["edges"])
+
+
+def test_graph_neighbors_endpoint(client):
+    response = client.get(
+        "/graph/neighbors",
+        params={"node_id": "999TEST0000000001:Law:MP#1:Ch1:Art2_2:Para1", "depth": 1},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["nodes"]) > 0
+    assert len(body["edges"]) > 0
