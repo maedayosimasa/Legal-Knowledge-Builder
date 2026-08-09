@@ -68,9 +68,15 @@ def parse_comparator(word: str | None) -> Comparator | None:
 _MODALITY_PATTERNS: list[tuple[str, Modality]] = [
     ("この限りでない", Modality.EXCEPTION),
     ("しなければならない", Modality.OBLIGATION),
+    ("でなければならない", Modality.OBLIGATION),
     ("してはならない", Modality.PROHIBITION),
     ("することができる", Modality.PERMISSION),
     ("をいう", Modality.DEFINITION),
+    # 政令・省令の技術基準で頻出する要件記述(「〜に適合するものであること。」等)。
+    # 「しなければならない」と異なり具体的な数値を伴わないことが多く、その場合
+    # conditionsは空のままだが、義務規定であること自体は拾えるようにする
+    # (実データ調査: 本文を持つ17,702ノード中、これが無ければ拾えないケースが507件)。
+    ("であること", Modality.OBLIGATION),
 ]
 
 
