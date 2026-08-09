@@ -113,6 +113,25 @@ def test_rules_endpoint(client):
     assert isinstance(response.json(), list)
 
 
+def test_concepts_endpoint_returns_all_seed_concepts(client):
+    response = client.get("/concepts")
+    assert response.status_code == 200
+    concepts = response.json()
+    assert len(concepts) == 38
+    assert any(c["concept_id"] == "opening" for c in concepts)
+
+
+def test_concepts_endpoint_filters_by_bim_mapping(client):
+    response = client.get("/concepts", params={"has_bim_mapping": True})
+    assert response.status_code == 200
+    concepts = response.json()
+    assert concepts
+    assert all(c["bim_mapping"] is not None for c in concepts)
+    concept_ids = {c["concept_id"] for c in concepts}
+    assert "opening" in concept_ids
+    assert "building" not in concept_ids
+
+
 def test_search_pgvector_backend_returns_503_when_unreachable(client):
     # このテスト環境にPostgreSQL(pgvector)は無いので、backend=pgvectorは
     # クラッシュせず503(ChromaDBへの自動フォールバックはしない)になることを確認する。

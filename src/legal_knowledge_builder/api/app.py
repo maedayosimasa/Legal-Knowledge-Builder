@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from legal_knowledge_builder.api.store import KnowledgeNotBuiltError, KnowledgeStore, PgVectorUnavailableError
 from legal_knowledge_builder.config import KNOWLEDGE_DIR, SETTINGS
 from legal_knowledge_builder.models.metadata import LawMetadata
+from legal_knowledge_builder.models.ontology import ConceptNode
 from legal_knowledge_builder.models.reference import ReferenceEdge
 from legal_knowledge_builder.models.rule import Rule
 from legal_knowledge_builder.models.tree import TreeNode
@@ -169,6 +170,18 @@ def get_rules(
     if concept_id:
         rules = [r for r in rules if concept_id in r.concept_ids]
     return rules
+
+
+@app.get("/concepts", response_model=list[ConceptNode])
+def list_concepts(
+    has_bim_mapping: bool = Query(
+        False, description="BIM対応Metadata(bim_mapping)を持つ概念のみに絞り込む(bim-aiagent01のRule Engineが使う)"
+    ),
+) -> list[ConceptNode]:
+    concepts = list(store.ontology.concepts.values())
+    if has_bim_mapping:
+        concepts = [c for c in concepts if c.bim_mapping is not None]
+    return concepts
 
 
 @app.get("/reference")
