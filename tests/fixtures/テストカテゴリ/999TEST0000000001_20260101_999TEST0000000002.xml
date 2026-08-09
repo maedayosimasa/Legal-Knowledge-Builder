@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<Law Lang="ja" Era="Reiwa" Year="8" Num="1" PromulgateMonth="01" PromulgateDay="01" LawType="Act"><LawNum>令和八年法律第一号</LawNum><LawBody><LawTitle Kana="てすとけんちくきじゅんほう" Abbrev="テスト基準法">テスト建築基準法</LawTitle>
+<MainProvision>
+<Chapter Num="1">
+<ChapterTitle>第一章　総則</ChapterTitle>
+<Article Num="1">
+<ArticleCaption>（目的）</ArticleCaption>
+<ArticleTitle>第一条</ArticleTitle>
+<Paragraph Num="1">
+<ParagraphNum/>
+<ParagraphSentence>
+<Sentence Num="1" WritingMode="vertical">この法律は、建築物の敷地及び構造に関する基準を定める。</Sentence>
+</ParagraphSentence>
+</Paragraph>
+</Article>
+<Article Num="2">
+<ArticleCaption>（敷地と道路の関係）</ArticleCaption>
+<ArticleTitle>第二条</ArticleTitle>
+<Paragraph Num="1">
+<ParagraphNum/>
+<ParagraphSentence>
+<Sentence Num="1" WritingMode="vertical">建築物の敷地は、道路に二メートル以上接しなければならない。</Sentence>
+</ParagraphSentence>
+</Paragraph>
+<Paragraph Num="2">
+<ParagraphNum>２</ParagraphNum>
+<ParagraphSentence>
+<Sentence Num="1" WritingMode="vertical">前項の規定は、次の各号のいずれかに該当する建築物については、適用しない。</Sentence>
+</ParagraphSentence>
+<Item Num="1">
+<ItemTitle>一</ItemTitle>
+<ItemSentence>
+<Sentence Num="1" WritingMode="vertical">床面積の合計が十平方メートルを超えないもの</Sentence>
+</ItemSentence>
+<Subitem1 Num="1">
+<Subitem1Title>イ</Subitem1Title>
+<Subitem1Sentence>
+<Sentence Num="1" WritingMode="vertical">附属する物置その他これに類するもの</Sentence>
+</Subitem1Sentence>
+</Subitem1>
+</Item>
+<Item Num="2">
+<ItemTitle>二</ItemTitle>
+<ItemSentence>
+<Sentence Num="1" WritingMode="vertical">特定行政庁が交通上、安全上及び防火上支障がないと認めるもの</Sentence>
+</ItemSentence>
+</Item>
+</Paragraph>
+</Article>
+<Article Num="2_2">
+<ArticleCaption>（準用）</ArticleCaption>
+<ArticleTitle>第二条の二</ArticleTitle>
+<Paragraph Num="1">
+<ParagraphNum/>
+<ParagraphSentence>
+<Sentence Num="1" WritingMode="vertical">前条第一項の規定は、テスト建築士法（令和八年法律第二号）第一条第一項に規定する建築士が設計する建築物について準用する。</Sentence>
+</ParagraphSentence>
+</Paragraph>
+</Article>
+</Chapter>
+</MainProvision>
+<AppdxTable>
+<AppdxTableTitle WritingMode="vertical">別表第一</AppdxTableTitle>
+<RelatedArticleNum>　（第二条関係）</RelatedArticleNum>
+<TableStruct>
+<Table WritingMode="vertical">
+<TableRow>
+<TableColumn BorderBottom="solid" BorderLeft="solid" BorderRight="solid" BorderTop="solid">
+<Sentence Num="1" WritingMode="vertical">区分</Sentence>
+</TableColumn>
+<TableColumn BorderBottom="solid" BorderLeft="solid" BorderRight="solid" BorderTop="solid">
+<Sentence Num="1" WritingMode="vertical">基準</Sentence>
+</TableColumn>
+</TableRow>
+</Table>
+</TableStruct>
+</AppdxTable>
+<SupplProvision>
+<SupplProvisionLabel>附則</SupplProvisionLabel>
+<Paragraph Num="1">
+<ParagraphCaption>（施行期日）</ParagraphCaption>
+<ParagraphNum/>
+<ParagraphSentence>
+<Sentence Num="1" WritingMode="vertical">この法律は、公布の日から施行する。</Sentence>
+</ParagraphSentence>
+</Paragraph>
+</SupplProvision>
+</LawBody></Law>

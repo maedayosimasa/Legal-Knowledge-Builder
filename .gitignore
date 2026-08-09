@@ -1,0 +1,27 @@
+.env
+
+# Python
+.venv/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+*.egg-info/
+.coverage
+
+# docker-composeのボリュームマウント先はここでは使わないが念のため
+/postgres_data/
+/neo4j_data/
+
+# OneDriveから複製したソースXML(大容量・再ingestで再現可能なため追跡しない)
+/data/source_xml/
+
+# ビルド成果物(Knowledge Package)。再ビルドで再現可能なため既定では追跡しない。
+# チームで共有したい場合はこの行を外すか、knowledge/version/配下のみ個別にコミットする。
+# 注意: ディレクトリ自体を無視すると.gitkeepの否定パターンが効かない(gitは
+# 無視済みディレクトリの中を走査しないため)。1階層下のファイル/ディレクトリ
+# だけを無視することで、空ディレクトリの骨格(.gitkeep)は追跡できるようにする。
+/knowledge/*/*
+!/knowledge/*/.gitkeep
+
+# ローカル設定
+/.claude/settings.local.json

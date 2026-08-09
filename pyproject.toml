@@ -1,0 +1,51 @@
+[project]
+name = "legal-knowledge-builder"
+version = "0.1.0"
+description = "建築関連法(建築基準法・建築士法・都市計画法・消防法等)のe-Gov XMLからKnowledge Package(Tree/Reference/Rule/Ontology/Vector/Graph)を構築するパイプライン"
+readme = "README.md"
+authors = [
+    { name = "maedayosimasa", email = "gdre131@yahoo.co.jp" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "lxml>=5.3.0",
+    "pydantic>=2.9.0",
+    "typer>=0.15.0",
+    "networkx>=3.6.1",
+    "sqlalchemy>=2.0.36",
+    "psycopg[binary]>=3.2.3",
+    "neo4j>=5.26.0",
+    "chromadb>=1.5.9",
+    "sentence-transformers>=3.3.1",
+    "torch>=2.4.0",
+    "rich>=13.9.4",
+    "fastapi>=0.141.1",
+    "uvicorn>=0.52.0",
+]
+
+[project.scripts]
+legal-knowledge-builder = "legal_knowledge_builder.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.12.1,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-cov>=7.1.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+# torchはCPU専用ホイールを使う(既定のPyPIホイールはGPU/CUDAライブラリ一式を
+# 巻き込み数GBになるため。このプロジェクトはembedding計算をローカルCPUで
+# 行うだけなのでCPU版で十分)。
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

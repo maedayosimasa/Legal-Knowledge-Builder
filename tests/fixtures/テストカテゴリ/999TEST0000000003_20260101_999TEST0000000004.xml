@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<Law Lang="ja" Era="Reiwa" Year="8" Num="2" PromulgateMonth="01" PromulgateDay="01" LawType="Act"><LawNum>令和八年法律第二号</LawNum><LawBody><LawTitle Kana="てすとけんちくしほう">テスト建築士法</LawTitle>
+<MainProvision>
+<Chapter Num="1">
+<ChapterTitle>第一章　総則</ChapterTitle>
+<Article Num="1">
+<ArticleCaption>（定義）</ArticleCaption>
+<ArticleTitle>第一条</ArticleTitle>
+<Paragraph Num="1">
+<ParagraphNum/>
+<ParagraphSentence>
+<Sentence Num="1" WritingMode="vertical">この法律において「建築士」とは、この法律の定めるところにより免許を受けた者をいう。</Sentence>
+</ParagraphSentence>
+</Paragraph>
+</Article>
+</Chapter>
+</MainProvision>
+</LawBody></Law>

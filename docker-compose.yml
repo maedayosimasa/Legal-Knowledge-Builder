@@ -1,0 +1,39 @@
+services:
+
+  # ビルド時にTree/Reference/Rule/Metadataをリレーショナルに書き込む先。
+  # 未接続でもパイプライン(knowledge/へのファイル出力)は完走する
+  # (src/legal_knowledge_builder/storage/postgres.py 参照)。
+  postgres:
+    image: postgres:16
+    container_name: lkb_postgres
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-lkb}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-lkb}
+      - POSTGRES_DB=${POSTGRES_DB:-legal_knowledge_builder}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  # Reference Graph / Ontology Graph の書き込み先。
+  # 未接続でもパイプラインは完走する(storage/neo4j_writer.py 参照)。
+  neo4j:
+    image: neo4j:5-community
+    container_name: lkb_neo4j
+    environment:
+      - NEO4J_AUTH=${NEO4J_AUTH:-neo4j/lkb_password}
+      - NEO4J_PLUGINS=["apoc"]
+    ports:
+      - "7474:7474"  # Browser UI
+      - "7687:7687"  # Bolt
+    volumes:
+      - neo4j_data:/data
+      - neo4j_plugins:/plugins
+    restart: unless-stopped
+
+
+volumes:
+  postgres_data:
+  neo4j_data:
+  neo4j_plugins:

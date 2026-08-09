@@ -1,0 +1,113 @@
+"""api/store.py・api/app.pyのテスト。
+
+`/search`(埋め込みモデルが必要)はネットワーク接続前提になるため対象外とし、
+`build_pipeline(..., skip_vector_index=True)`で構築したknowledge/を使う
+他の読み取り系エンドポイントのみを検証する。
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from legal_knowledge_builder.api.store import KnowledgeNotBuiltError, KnowledgeStore
+from legal_knowledge_builder.pipeline import run_pipeline
+
+FIXTURES_SOURCE_DIR = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(scope="module")
+def built_knowledge_dir(tmp_path_factory):
+    knowledge_dir = tmp_path_factory.mktemp("knowledge")
+    run_pipeline(
+        source_dir=FIXTURES_SOURCE_DIR,
+        knowledge_dir=knowledge_dir,
+        use_db=False,
+        skip_vector_index=True,
+    )
+    return knowledge_dir
+
+
+@pytest.fixture
+def store(built_knowledge_dir):
+    return KnowledgeStore(built_knowledge_dir, "intfloat/multilingual-e5-base")
+
+
+def test_store_manifest_and_laws(store):
+    manifest = store.manifest
+    assert manifest["law_count"] == 2
+
+    laws = store.laws
+    titles = {law.law_title for law in laws}
+    assert titles == {"テスト建築基準法", "テスト建築士法"}
+
+
+def test_store_manifest_missing_raises(tmp_path):
+    empty_store = KnowledgeStore(tmp_path / "does_not_exist", "intfloat/multilingual-e5-base")
+    with pytest.raises(KnowledgeNotBuiltError):
+        _ = empty_store.manifest
+
+
+def test_store_get_tree_and_find_article(store):
+    tree = store.get_tree("999TEST0000000001")
+    assert tree is not None
+    assert len(tree.articles()) == 3
+
+    article = store.find_article("999TEST0000000001", "2")
+    assert article is not None
+    assert article.caption == "（敷地と道路の関係）"
+
+
+def test_store_references_and_rules(store):
+    references = store.get_references("999TEST0000000001")
+    assert len(references) > 0
+
+    rules = store.get_rules("999TEST0000000001")
+    assert any(r.conditions for r in rules)
+
+
+@pytest.fixture
+def client(built_knowledge_dir):
+    from legal_knowledge_builder.api import app as api_app_module
+
+    api_app_module.store = KnowledgeStore(built_knowledge_dir, "intfloat/multilingual-e5-base")
+    return TestClient(api_app_module.app)
+
+
+def test_health_endpoint(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+
+def test_laws_endpoint(client):
+    response = client.get("/laws")
+    assert response.status_code == 200
+    assert len(response.json()) == 2
+
+
+def test_article_endpoint(client):
+    response = client.get("/article", params={"law_id": "999TEST0000000001", "num": "2"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["article"]["num"] == "2"
+    assert len(body["article"]["children"]) == 2  # Paragraph 1, 2
+
+
+def test_article_endpoint_not_found(client):
+    response = client.get("/article", params={"law_id": "999TEST0000000001", "num": "999"})
+    assert response.status_code == 404
+
+
+def test_tree_endpoint(client):
+    response = client.get("/tree/999TEST0000000001")
+    assert response.status_code == 200
+    assert response.json()["law_id"] == "999TEST0000000001"
+
+
+def test_rules_endpoint(client):
+    response = client.get("/rules", params={"law_id": "999TEST0000000001"})
+    assert response.status_code == 200
+    assert isinstance(response.json(), list)
