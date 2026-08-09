@@ -82,6 +82,18 @@ def run_pipeline(
 
     # 3. Reference Builder
     law_title_to_id = {m.law_title: law_id for law_id, m in metadata_by_law_id.items()}
+    law_id_to_title = {law_id: m.law_title for law_id, m in metadata_by_law_id.items()}
+    # 「政令で定める」等の委任先解決用: この法令を親法令とする下位法令をLawType別に逆引きする。
+    delegate_targets_by_parent: dict[str, dict] = {}
+    for law_id, m in metadata_by_law_id.items():
+        if not m.parent_law_title_hint:
+            continue
+        parent_id = law_title_to_id.get(m.parent_law_title_hint)
+        if not parent_id:
+            continue
+        by_type = delegate_targets_by_parent.setdefault(parent_id, {})
+        by_type.setdefault(m.law_type, []).append(law_id)
+
     references_by_law: dict[str, list[ReferenceEdge]] = {}
     for law_id, tree in trees.items():
         metadata = metadata_by_law_id[law_id]
@@ -89,7 +101,13 @@ def run_pipeline(
             law_title_to_id.get(metadata.parent_law_title_hint) if metadata.parent_law_title_hint else None
         )
         references_by_law[law_id] = build_reference_graph(
-            tree, trees, law_title_to_id, parent_law_id=parent_law_id, parent_law_title=metadata.parent_law_title_hint
+            tree,
+            trees,
+            law_title_to_id,
+            parent_law_id=parent_law_id,
+            parent_law_title=metadata.parent_law_title_hint,
+            delegate_targets=delegate_targets_by_parent.get(law_id),
+            law_id_to_title=law_id_to_title,
         )
         logger.info("引用抽出完了: %s 件数=%d", law_id, len(references_by_law[law_id]))
 

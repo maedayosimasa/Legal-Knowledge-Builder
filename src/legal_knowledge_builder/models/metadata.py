@@ -38,3 +38,5 @@ class LawMetadata(BaseModel):
     """data/source_xml/ からの相対パス。"""
     parent_law_title_hint: str | None = None
     """タイトルの命名パターン(「◯◯法施行令」等)から推定した親法令名。未取込の場合もある。"""
+    source_url: str | None = None
+    """e-Gov法令検索の当該法令ページURL(law_idから決定的に生成)。"""

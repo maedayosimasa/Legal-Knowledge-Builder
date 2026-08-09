@@ -22,6 +22,11 @@ class ReferenceType(str, Enum):
     """「準用する」を伴う引用。"""
     DEEMED_READING = "deemed_reading"
     """「みなす」「読み替える」を伴う引用。"""
+    DELEGATES_TO = "delegates_to"
+    """「政令で定める」「省令で定める」等、条番号を伴わない下位法令への委任。
+    to_node_idは持たず(委任先の具体的な条が本文に書かれていないため)、
+    to_law_id/to_law_titleは法令命名パターン(parent_law_title_hint)から
+    一意に絞り込めた場合のみ設定する。"""
 
 
 class ReferenceEdge(BaseModel):

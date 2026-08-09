@@ -54,6 +54,8 @@ class TreeNode(BaseModel):
     parent_id: str | None = None
     children_ids: list[str] = Field(default_factory=list)
     order: int = 0
+    is_repealed: bool = False
+    """本文が「削除」のみ(欠番として条番号だけ残された削除済み条項)である場合True。"""
 
     def full_text(self, tree: "LawTree") -> str:
         """自身と子孫のtextを順序どおり連結した全文を返す。"""

@@ -23,6 +23,8 @@ _LAW_TYPE_MAP = {
 
 _CATEGORY_DATE_PREFIX_RE = re.compile(r"^\d{8}(?=\D)")
 
+_EGOV_LAW_URL_TEMPLATE = "https://laws.e-gov.go.jp/law/{law_id}"
+
 _PARENT_LAW_PATTERNS = [
     re.compile(r"^(?P<parent>.+)(?:施行令|施行規則|施行法)$"),
     re.compile(r"^(?P<parent>.+?)(?:の規定に基づく|に基づく)"),
@@ -82,4 +84,5 @@ def build_law_metadata(doc: LawXmlDocument) -> LawMetadata:
         category=category,
         source_file=doc.source_file,
         parent_law_title_hint=infer_parent_law_title_hint(law_title),
+        source_url=_EGOV_LAW_URL_TEMPLATE.format(law_id=doc.law_id),
     )

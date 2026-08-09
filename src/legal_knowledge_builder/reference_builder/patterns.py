@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from legal_knowledge_builder.models.metadata import LawType
+
 _KANJI_DIGITS = {"〇": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
 _SMALL_UNITS = {"十": 10, "百": 100, "千": 1000}
 _LARGE_UNITS = {"万": 10_000, "億": 100_000_000}
@@ -77,6 +79,20 @@ RELATIVE_RE = re.compile("|".join(re.escape(p) for p in RELATIVE_PATTERNS))
 
 APPLY_MUTATIS_MUTANDIS_MARKERS = ("準用する", "準用し")
 DEEMED_READING_MARKERS = ("とみなす", "読み替える", "読み替えるもの")
+
+# 「政令で定める」「国土交通省令で定める」等、条番号を伴わずに下位法令へ定義や
+# 基準を委任する表現。委任先の法令自体は名指しされないため(命名パターンの
+# 慣習+parent_law_title_hintの逆引きで)builder.py側が解決を試みる。
+DELEGATION_RE = re.compile(r"(?P<marker>政令|省令|規則)で定める")
+
+# 委任マーカー→探索対象のLawType(優先順)。「規則」は正式にはRuleだが、
+# 実データ上「◯◯法施行規則」はMinisterialOrdinanceとして分類されているため
+# 両方を候補にする。
+DELEGATION_MARKER_TARGET_TYPES: dict[str, tuple[LawType, ...]] = {
+    "政令": (LawType.CABINET_ORDER,),
+    "省令": (LawType.MINISTERIAL_ORDINANCE,),
+    "規則": (LawType.RULE, LawType.MINISTERIAL_ORDINANCE),
+}
 
 
 def article_num_key(article_kanji: str, branch_kanji: str | None) -> str:

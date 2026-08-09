@@ -11,12 +11,14 @@ from __future__ import annotations
 from collections import defaultdict
 
 from legal_knowledge_builder.models.ontology import Ontology
-from legal_knowledge_builder.models.rule import NumericCondition, Rule
+from legal_knowledge_builder.models.rule import CategoricalCondition, NumericCondition, Rule
 from legal_knowledge_builder.models.tree import LawTree
 from legal_knowledge_builder.rule_builder.numeric_patterns import (
     FRACTION_RE,
     NUMERIC_CONDITION_RE,
+    build_categorical_condition_regex,
     classify_modality,
+    parse_categorical_comparator,
     parse_comparator,
     parse_number,
 )
@@ -69,7 +71,36 @@ def _extract_conditions(text: str) -> list[NumericCondition]:
     return conditions
 
 
-def _confidence(modality, conditions: list[NumericCondition]) -> float:
+def _build_categorical_term_map(ontology: Ontology) -> dict[str, str]:
+    """{表層形(label/alias): concept_id}。エイリアスが複数概念と衝突する場合は先勝ち。"""
+    terms: dict[str, str] = {}
+    for concept_id, concept in ontology.concepts.items():
+        for surface in (concept.label, *concept.aliases):
+            if surface:
+                terms.setdefault(surface, concept_id)
+    return terms
+
+
+def _extract_categorical_conditions(
+    text: str, pattern, term_to_concept: dict[str, str]
+) -> list[CategoricalCondition]:
+    if pattern is None:
+        return []
+    conditions: list[CategoricalCondition] = []
+    for m in pattern.finditer(text):
+        term = m.group("term")
+        conditions.append(
+            CategoricalCondition(
+                raw_text=text[m.start() : m.end()],
+                concept_id=term_to_concept.get(term),
+                value=term,
+                comparator=parse_categorical_comparator(m.group("marker")),
+            )
+        )
+    return conditions
+
+
+def _confidence(modality, conditions: list[NumericCondition], categorical_conditions: list[CategoricalCondition]) -> float:
     score = 0.3
     if modality is not None:
         score += 0.2
@@ -77,6 +108,8 @@ def _confidence(modality, conditions: list[NumericCondition]) -> float:
         score += 0.3
         if any(c.comparator is not None for c in conditions):
             score += 0.2
+    if categorical_conditions:
+        score += 0.1
     return min(score, 0.95)
 
 
@@ -85,6 +118,9 @@ def build_rules(trees: dict[str, LawTree], ontology: Ontology) -> list[Rule]:
     for edge in ontology.grounding_edges:
         node_to_concepts[edge.node_id].add(edge.concept_id)
 
+    term_to_concept = _build_categorical_term_map(ontology)
+    categorical_re = build_categorical_condition_regex(term_to_concept)
+
     rules: list[Rule] = []
     for law_id, tree in trees.items():
         for node in tree.nodes.values():
@@ -92,8 +128,9 @@ def build_rules(trees: dict[str, LawTree], ontology: Ontology) -> list[Rule]:
             if not text:
                 continue
             conditions = _extract_conditions(text)
+            categorical_conditions = _extract_categorical_conditions(text, categorical_re, term_to_concept)
             modality = classify_modality(text)
-            if not conditions and modality is None:
+            if not conditions and not categorical_conditions and modality is None:
                 continue
             rules.append(
                 Rule(
@@ -103,8 +140,9 @@ def build_rules(trees: dict[str, LawTree], ontology: Ontology) -> list[Rule]:
                     raw_sentence=text,
                     modality=modality,
                     conditions=conditions,
+                    categorical_conditions=categorical_conditions,
                     concept_ids=sorted(node_to_concepts.get(node.node_id, set())),
-                    confidence=_confidence(modality, conditions),
+                    confidence=_confidence(modality, conditions, categorical_conditions),
                 )
             )
     return rules

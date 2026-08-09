@@ -73,6 +73,15 @@ ChromaDBを置き換えるものではなく、既存のPostgreSQL(`storage/post
 - `/search`は既定で`backend=chroma`(常に使える)。`backend=pgvector`を明示した場合のみPostgreSQLへ接続し、失敗時はChromaDBへの自動フォールバックはせず`503`を返す(呼び出し元に選択させる機能なので失敗を隠さない設計)。
 - `build all`時に(`use_db=True`かつ接続できれば)自動でpgvectorへも書き込まれるが、`legal-knowledge-builder load`で`knowledge/`のファイルから後追いで投入することもできる(`package/loader.py`の`load_embedded_chunks()`がChromaDBから埋め込みを読み出すので埋め込みモデルは不要)。
 
+### メタデータ拡張(2026-08-10改修: source_url/is_repealed/DELEGATES_TO/Modality拡張/CategoricalCondition)
+
+ユーザー提案の5層メタデータ構成(①資料②構造③意味④BIM対応⑤検索)と現状実装を比較した結果に基づく追加。DBは接続不要、ネットワーク接続も不要(すべてXML本文の解析かlaw_idからの決定的な文字列生成のみ)。
+
+- **`LawMetadata.source_url`**: `https://laws.e-gov.go.jp/law/{law_id}`をlaw_idから決定的に生成。法令の「施行中/廃止」ステータスは、そもそもe-Govの現行法令XMLデータセット自体が施行中の法令のみを配布しているため、法令単位のstatusフィールドとしては意味を持たない(常にin_forceになるだけ)。代わりに実データで検証できた**条・項単位の「削除」欠番**(本文が正確に「削除」のみの条項、実データで15件)を`TreeNode.is_repealed`として検出する方が有意な信号になる(`tree_builder/builder.py`)。
+- **`ReferenceType.DELEGATES_TO`**: 「政令で定める」「省令で定める」「規則で定める」のように条番号を伴わない下位法令への委任表現(実データで1,553件)。委任先は本文に書かれていないため、`parent_law_title_hint`の逆引き(この法令を親とする下位法令をLawType別に集計、`pipeline.py`の`delegate_targets_by_parent`)で一意に絞り込めた場合のみ`to_law_id`を解決する(候補0件または複数件の場合は`resolved=False`。実データでの解決率は256/1553=16.5%で、大半は候補が複数ある法令カテゴリ(施行令・施行規則が両方存在する等)か、委任先が本データセットに含まれない場合)。
+- **`Modality`拡張**: 従来のobligation/prohibition/permission/exception/definitionの5種に、実データで検証した上で**PENALTY(罰金/懲役)・EXEMPTION(適用しない、EXCEPTIONとは異なり規定全体の適用除外)・RELAXATION(緩和)・SCOPE(適用範囲・準用)・CALCULATION(算定する/計算する等、数式定義の目印)**を追加(いずれも追加前はmodality=Noneだった条項が大半、実データで各16〜147件)。`_MODALITY_PATTERNS`の判定順序はこれらの具体的なマーカーを一般的なOBLIGATION/PERMISSIONより先に置く(例:「緩和することができる」は`することができる`ではなくRELAXATIONとして判定されるべきため)。
+- **`CategoricalCondition`**: 数値条件(`NumericCondition`)では表現できない、Ontology概念(建築物/開発行為等、`seed_concepts.py`の38概念)の限定・除外条件(「特定木造建築物に限る」「用途変更をする建築物を除く」)。自由文の列挙(「A、B又はC」)を汎用的に抽出しようとすると誤検出が多く(引用条文リストの誤爆等)実用に耐えなかったため、既存のOntology語彙(label/alias)に限定してマッチさせる設計にした(`rule_builder/builder.py`の`_build_categorical_term_map`/`_extract_categorical_conditions`、実データで75件)。
+
 ## テストのパターン
 
 `tests/fixtures/`に実XMLから抜粋した小さなサンプル(例: 建築基準法第四十三条)を置き、各stageのunit testで使う。`tests/test_pipeline_integration.py`は縮小サンプルで全ステージを通しで実行し、`knowledge/`相当の出力構造が生成されることを確認する。

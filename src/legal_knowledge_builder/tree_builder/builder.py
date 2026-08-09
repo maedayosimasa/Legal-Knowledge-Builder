@@ -98,6 +98,9 @@ def _build_node(el, parent_id: str, suffix: str, law_id: str, nodes: dict[str, T
             node.caption = f"{node.caption} {related}" if node.caption else related
         # それ以外(TOC*, ParagraphNum, ArticleRange等)は構造・引用解決に不要なため無視
 
+    if node.text is not None and node.text.strip() == "削除":
+        node.is_repealed = True
+
     return node_id
 
 

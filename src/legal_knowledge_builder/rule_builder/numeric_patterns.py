@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from legal_knowledge_builder.models.rule import Comparator, Modality
+from legal_knowledge_builder.models.rule import CategoricalComparator, Comparator, Modality
 from legal_knowledge_builder.reference_builder.patterns import kanji_to_int
 
 _NUMBER = r"[0-9]+(?:\.[0-9]+)?|[〇一二三四五六七八九十百千]+"
@@ -67,6 +67,29 @@ def parse_comparator(word: str | None) -> Comparator | None:
 
 _MODALITY_PATTERNS: list[tuple[str, Modality]] = [
     ("この限りでない", Modality.EXCEPTION),
+    # 罰則(「◯◯の罰金に処する」「懲役に処する」)。義務/禁止の言い回しと
+    # 誤認しないよう先に判定する。
+    ("罰金", Modality.PENALTY),
+    ("懲役", Modality.PENALTY),
+    # 適用除外(「前項の規定は、適用しない。」)。条文内の部分的な例外を表す
+    # 「ただし〜/この限りでない」(EXCEPTION)とは異なり、規定そのものの
+    # 適用対象から外れることを示す。
+    ("適用しない", Modality.EXEMPTION),
+    # 基準の緩和(「制限の緩和」「緩和することができる」)。一般的なPERMISSION
+    # (〜することができる)より意味が具体的なため先に判定する。
+    ("緩和", Modality.RELAXATION),
+    # 数式・算定方法の定義。LLMではなくRule Engineが計算すべき対象を示す
+    # マーカーとして、OBLIGATION等より先に判定する。
+    ("算定する", Modality.CALCULATION),
+    ("算定した", Modality.CALCULATION),
+    ("計算する", Modality.CALCULATION),
+    ("計算した", Modality.CALCULATION),
+    ("算出する", Modality.CALCULATION),
+    # 適用範囲・準用(「この法律において」「〜について適用する」)。
+    ("この法律において", Modality.SCOPE),
+    ("について適用する", Modality.SCOPE),
+    ("の規定を適用する", Modality.SCOPE),
+    ("に適用する", Modality.SCOPE),
     ("しなければならない", Modality.OBLIGATION),
     ("でなければならない", Modality.OBLIGATION),
     ("してはならない", Modality.PROHIBITION),
@@ -87,3 +110,31 @@ def classify_modality(sentence: str) -> Modality | None:
         if marker in sentence:
             return modality
     return None
+
+
+_CATEGORICAL_MARKER_WORDS: list[tuple[str, CategoricalComparator]] = [
+    ("に限る", CategoricalComparator.LIMITED_TO),
+    ("を除く", CategoricalComparator.EXCLUDES),
+    ("の場合", CategoricalComparator.APPLIES_WHEN),
+    ("であるとき", CategoricalComparator.APPLIES_WHEN),
+]
+_CATEGORICAL_MARKER_RE = "|".join(re.escape(w) for w, _ in _CATEGORICAL_MARKER_WORDS)
+_CATEGORICAL_MARKER_MAP = dict(_CATEGORICAL_MARKER_WORDS)
+
+
+def parse_categorical_comparator(word: str | None) -> CategoricalComparator | None:
+    if word is None:
+        return None
+    return _CATEGORICAL_MARKER_MAP.get(word)
+
+
+def build_categorical_condition_regex(term_to_concept: dict[str, str]) -> re.Pattern[str] | None:
+    """Ontologyの概念(label/alias)に「に限る/を除く/の場合/であるとき」が
+    続くパターンを検出する正規表現を作る(term_to_conceptはbuilder.py側で
+    Ontology.conceptsから構築する: {表層形: concept_id})。
+    """
+    if not term_to_concept:
+        return None
+    terms_sorted = sorted(term_to_concept, key=len, reverse=True)
+    term_alt = "|".join(re.escape(t) for t in terms_sorted)
+    return re.compile(rf"(?P<term>{term_alt})(?P<marker>{_CATEGORICAL_MARKER_RE})")

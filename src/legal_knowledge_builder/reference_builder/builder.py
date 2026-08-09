@@ -10,12 +10,15 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from legal_knowledge_builder.models.metadata import LawType
 from legal_knowledge_builder.models.reference import ReferenceEdge, ReferenceType
 from legal_knowledge_builder.models.tree import LawTree, NodeType, TreeNode
 from legal_knowledge_builder.reference_builder.patterns import (
     APPLY_MUTATIS_MUTANDIS_MARKERS,
     ARTICLE_CITATION_RE,
     DEEMED_READING_MARKERS,
+    DELEGATION_MARKER_TARGET_TYPES,
+    DELEGATION_RE,
     GENERIC_LAW_RE,
     PARENT_LAW_ABBREVIATION_RE,
     RELATIVE_RE,
@@ -43,6 +46,10 @@ class ReferenceContext:
     external_law_re: object | None
     parent_law_id: str | None = None
     parent_law_title: str | None = None
+    delegate_targets: dict[LawType, list[str]] | None = None
+    """この法令を親法令とする下位法令のlaw_id一覧(LawType別)。
+    「政令で定める」等の委任先解決に使う(pipeline.pyがparent_law_title_hintの逆引きで構築)。"""
+    law_id_to_title: dict[str, str] | None = None
 
 
 def _sentence_ref_type(sentence: str, base: ReferenceType) -> ReferenceType:
@@ -318,7 +325,51 @@ def _extract_from_node(node: TreeNode, ctx: ReferenceContext) -> list[ReferenceE
     for m in RELATIVE_RE.finditer(text):
         edges.extend(_resolve_relative(m.group(0), node, ctx))
 
+    for m in DELEGATION_RE.finditer(text):
+        if _overlaps_any(m.start(), m.end(), consumed_spans):
+            continue
+        edges.append(_make_delegation_edge(node, m.group("marker"), text[m.start() : m.end()], ctx))
+
     return edges
+
+
+def _make_delegation_edge(node: TreeNode, marker: str, raw_text: str, ctx: ReferenceContext) -> ReferenceEdge:
+    target_types = DELEGATION_MARKER_TARGET_TYPES.get(marker, ())
+    delegate_targets = ctx.delegate_targets or {}
+    candidates: list[str] = []
+    for law_type in target_types:
+        candidates = delegate_targets.get(law_type, [])
+        if candidates:
+            break
+
+    if len(candidates) == 1:
+        to_law_id = candidates[0]
+        law_id_to_title = ctx.law_id_to_title or {}
+        return ReferenceEdge(
+            from_node_id=node.node_id,
+            to_node_id=None,
+            to_law_id=to_law_id,
+            to_law_title=law_id_to_title.get(to_law_id),
+            ref_type=ReferenceType.DELEGATES_TO,
+            raw_text=raw_text,
+            resolved=True,
+        )
+
+    reason = (
+        f"委任先候補が複数あります({len(candidates)}件): {candidates}"
+        if candidates
+        else f"委任先の{marker}に相当する法令が見つかりません(未取込または命名パターン外)"
+    )
+    return ReferenceEdge(
+        from_node_id=node.node_id,
+        to_node_id=None,
+        to_law_id=None,
+        to_law_title=None,
+        ref_type=ReferenceType.DELEGATES_TO,
+        raw_text=raw_text,
+        resolved=False,
+        unresolved_reason=reason,
+    )
 
 
 def build_reference_graph(
@@ -327,11 +378,15 @@ def build_reference_graph(
     law_title_to_id: dict[str, str],
     parent_law_id: str | None = None,
     parent_law_title: str | None = None,
+    delegate_targets: dict[LawType, list[str]] | None = None,
+    law_id_to_title: dict[str, str] | None = None,
 ) -> list[ReferenceEdge]:
     """1法令分のLawTreeから引用エッジを抽出する。all_trees/law_title_to_idは
     他法令引用の解決に使う(未取込の法令は`resolved=False`で残る)。
     parent_law_id/parent_law_titleは、施行令・施行規則等が単独の「法」で
     親法令を指す慣習(patterns.PARENT_LAW_ABBREVIATION_RE)の解決に使う。
+    delegate_targets/law_id_to_titleは、逆にこの法令を親法令とする下位法令
+    (「政令で定める」等の委任先候補)の解決に使う。
     """
     external_titles = [title for title in law_title_to_id if law_title_to_id[title] != tree.law_id]
     ctx = ReferenceContext(
@@ -343,6 +398,8 @@ def build_reference_graph(
         external_law_re=build_external_law_regex(external_titles),
         parent_law_id=parent_law_id,
         parent_law_title=parent_law_title,
+        delegate_targets=delegate_targets,
+        law_id_to_title=law_id_to_title,
     )
 
     edges: list[ReferenceEdge] = []
