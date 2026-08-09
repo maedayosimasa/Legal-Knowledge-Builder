@@ -53,6 +53,59 @@ def build_all(
 
 
 @app.command()
+def load(
+    no_postgres: bool = typer.Option(False, "--no-postgres", help="PostgreSQLへの投入をスキップする"),
+    no_pgvector: bool = typer.Option(False, "--no-pgvector", help="pgvectorへの投入をスキップする"),
+    no_neo4j: bool = typer.Option(False, "--no-neo4j", help="Neo4jへの投入をスキップする"),
+) -> None:
+    """knowledge/ のファイルだけからPostgreSQL/pgvector/Neo4jを復元する。
+
+    XML原本の再解析も埋め込みモデルの再計算も行わない(pgvectorの埋め込みは
+    vector_index/のChromaDBから直接読み出す)。build allとは独立して、
+    knowledge/フォルダを別環境にコピーした後などに使う。
+    """
+    _setup_logging()
+    from legal_knowledge_builder.config import SETTINGS
+    from legal_knowledge_builder.package.loader import PackageLoader
+    from legal_knowledge_builder.storage.neo4j_writer import Neo4jWriter
+    from legal_knowledge_builder.storage.pgvector_writer import PgVectorWriter
+    from legal_knowledge_builder.storage.postgres import PostgresWriter
+
+    loader = PackageLoader(KNOWLEDGE_DIR)
+    if not loader.is_built():
+        typer.echo(f"knowledge/ が未ビルドです。先に `build all` を実行してください: {KNOWLEDGE_DIR}")
+        raise typer.Exit(code=1)
+
+    metadata_by_law_id = loader.load_metadata()
+    trees = loader.load_trees()
+    references_by_law = loader.load_references()
+    rules = loader.load_rules()
+    typer.echo(f"knowledge/ から読み込み完了: 法令{len(metadata_by_law_id)}件")
+
+    if not no_postgres:
+        pg_writer = PostgresWriter(SETTINGS.postgres_url)
+        if pg_writer.connect() and pg_writer.write(metadata_by_law_id, trees, references_by_law, rules):
+            typer.echo("PostgreSQLへの投入完了")
+
+    if not no_pgvector:
+        chunks = loader.load_embedded_chunks()
+        if chunks:
+            pgvector_writer = PgVectorWriter(SETTINGS.postgres_url)
+            if pgvector_writer.connect() and pgvector_writer.write_chunks(chunks):
+                typer.echo(f"pgvectorへの投入完了({len(chunks)}件)")
+        else:
+            typer.echo("vector_index/に埋め込みが見つからないため、pgvectorへの投入をスキップしました")
+
+    if not no_neo4j:
+        ontology = loader.load_ontology()
+        neo4j_writer = Neo4jWriter(SETTINGS.neo4j_uri, SETTINGS.neo4j_user, SETTINGS.neo4j_password)
+        if neo4j_writer.connect():
+            if neo4j_writer.write(metadata_by_law_id, trees, references_by_law, ontology):
+                typer.echo("Neo4jへの投入完了")
+            neo4j_writer.close()
+
+
+@app.command()
 def serve(
     host: str = typer.Option("127.0.0.1", help="バインドするホスト(bim-aiagent01等の他プロセスから呼ぶ場合は0.0.0.0)"),
     port: int = typer.Option(8100, help="ポート番号"),

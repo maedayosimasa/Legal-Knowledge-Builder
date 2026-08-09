@@ -13,7 +13,7 @@ XML Parser → Tree Builder → Reference Builder → Metadata Builder
    → Knowledge Package (knowledge/)
 ```
 
-`knowledge/` はこのプロジェクトの最終成果物。AIエージェント側はこれを**読むだけ**にする(疎結合)。
+`knowledge/` はこのプロジェクトの最終成果物であり、唯一の可搬な正データ。AIエージェント側はこれを**読むだけ**にする(疎結合)。PostgreSQL/pgvector/Neo4jはこの`knowledge/`から`load`コマンドでいつでも復元できる派生インデックス(下記「PostgreSQL / Neo4j / pgvector」参照)なので、`knowledge/`フォルダさえあれば完全に復元可能。
 
 ```
 knowledge/
@@ -79,6 +79,15 @@ docker compose up -d
 未起動・未接続でもパイプラインは警告を出して継続し、`knowledge/`へのファイル出力は必ず完走する(`storage/postgres.py` / `storage/neo4j_writer.py` 参照)。
 
 PostgreSQLには`pgvector/pgvector:pg16`イメージ(pgvector拡張同梱)を使っている。接続できれば、ChromaDBに書き込むのと同じ埋め込みをPostgreSQLにも書き込み(`storage/pgvector_writer.py`)、`/search?backend=pgvector`で使える。**既定の検索先はあくまでChromaDB(ファイルベース、DB不要)のまま**で、pgvectorは構造化データ(ルール・引用関係)とベクトルを1つのDBでJOINしたい場合の追加オプション。
+
+### knowledge/ からPostgreSQL/pgvector/Neo4jを復元する(`load`)
+
+`build all`はXML原本の解析・埋め込み計算を伴う重い処理。`knowledge/`フォルダだけを別環境(本番サーバー等)にコピーした後や、DBだけ作り直したい場合は、`load`コマンドで`knowledge/`のファイルだけからPostgreSQL/pgvector/Neo4jを高速に復元できる(XML原本もHugging Faceへのネットワーク接続も不要。pgvectorの埋め込みは`vector_index/`のChromaDBから直接読み出す)。
+
+```bash
+uv run legal-knowledge-builder load
+uv run legal-knowledge-builder load --no-neo4j   # 一部だけスキップも可能
+```
 
 ## テスト
 

@@ -14,7 +14,8 @@ Legal Knowledge Builder — 建築関連法(建築基準法・建築士法・都
 
 - **Builderは工場、Knowledge Packageが製品**。`knowledge/`配下の各サブディレクトリ(`legal_tree/reference_graph/rule_graph/ontology/vector_index/graph_index/metadata/validation/version`)がAIエージェント側の唯一の入力になる。パイプライン内部の実装が変わっても`knowledge/`のスキーマが安定していればエージェント側への影響はない。
 - **LLM不使用(現状)**。Ontology Builder / Rule Builderは正規表現・構造パターンマッチのみで実装している(2026-08時点の方針)。抽出漏れ・誤抽出はconfidenceスコアで表現し、将来LLM層を追加できる設計(各builderの入出力はプレーンなpydanticモデル)にしてある。
-- **DB接続は任意**。PostgreSQL/Neo4jは`docker-compose.yml`で定義しているが、未接続でも`knowledge/`へのファイル出力は必ず完走する(`storage/postgres.py`・`storage/neo4j_writer.py`は接続失敗を警告ログにして処理を継続する)。
+- **DB接続は任意**。PostgreSQL/Neo4j/pgvectorは`docker-compose.yml`で定義しているが、未接続でも`knowledge/`へのファイル出力は必ず完走する(`storage/postgres.py`・`storage/neo4j_writer.py`・`storage/pgvector_writer.py`は接続失敗を警告ログにして処理を継続する)。
+- **`knowledge/`だけが正データ、DBは常に復元可能な派生データ**(2026-08-09、`load`コマンド追加時に明文化)。PostgreSQL/pgvector/Neo4jの中身は`knowledge/`の別形態にすぎない(pgvectorの埋め込み=`vector_index/`のChromaDBと同一、PostgreSQLの構造化データ=`legal_tree/`等のJSONと同一、Neo4jのグラフ=`graph_index/graph.json`と同一)。そのため専用のダンプファイルは持たず、`legal-knowledge-builder load`が`knowledge/`のファイルだけから3つのDBを再構築する(XML原本の再解析も埋め込みモデルの再計算も不要、`package/loader.py`参照)。`knowledge/`フォルダをコピーするだけで別環境に持ち出せる。
 - **法令追加はコード変更不要**。`scripts/ingest_source.py`が読み取るソースフォルダに新しい法令カテゴリ(例: 省エネ法・条例)のe-Gov XMLを追加し、`build all`を再実行するだけで`knowledge/`に取り込まれる想定(e-Gov標準法令XML形式である前提)。
 
 ## e-Gov XMLの構造(調査済み)
@@ -30,6 +31,7 @@ uv sync
 uv run legal-knowledge-builder ingest              # OneDriveソース → data/source_xml/
 uv run legal-knowledge-builder build all            # 全ステージ実行 → knowledge/
 uv run legal-knowledge-builder build all --no-db    # DB書き込みをスキップ
+uv run legal-knowledge-builder load                 # knowledge/のファイルだけからPostgreSQL/pgvector/Neo4jを復元
 uv run legal-knowledge-builder serve --port 8100    # knowledge/を読み取り専用で公開する検索API(bim-aiagent01連携)
 uv run pytest -q
 ```
@@ -46,7 +48,7 @@ uv run pytest -q
 - `rule_builder/`: `numeric_patterns.py`で数値(漢数字含む)+単位+比較演算子、義務/禁止/例外の言い回しを抽出し、confidence付き`Rule`を生成。
 - `validation/`: 構造整合性・参照整合性・ルール妥当性のチェックと、時点日付ベースの差分(diff)。
 - `storage/`: `embeddings.py`(チャンク構築+埋め込み計算を共通化する層。`EmbeddingModel`と`compute_embedded_chunks()`。埋め込み計算は重いのでChromaDB/pgvectorの両方でこの1回分の結果を使い回す)、`postgres.py`(SQLAlchemy、laws/tree_nodes/reference_edges/rules)、`pgvector_writer.py`(PostgreSQLへの追加ベクトルインデックス、任意。下記「pgvector(任意)」参照)、`neo4j_writer.py`(公式driver)、`vector_index.py`(ChromaDB PersistentClient、既定の検索先・DBサーバー不要)、`graph_index.py`(NetworkXでcontainment+reference+ontologyを統合しnode-link JSON/GraphMLに出力)。
-- `package/`: 上記すべての出力を検証し、`knowledge/metadata/manifest.json`と`knowledge/version/vX.Y.Z/`スナップショットを生成して完了とする。
+- `package/`: `builder.py`が上記すべての出力を検証し`knowledge/metadata/manifest.json`と`knowledge/version/vX.Y.Z/`スナップショットを生成する(build時、書き込み側)。`loader.py`はその逆方向(`knowledge/`のファイル→build時と同じ形のPython値)で、`cli.py`の`load`コマンドが使う(読み込み側)。`PackageLoader.load_embedded_chunks()`は`vector_index/`のChromaDBから埋め込みをそのまま`collection.get(include=["embeddings",...])`で読み出す(埋め込みモデルは一切ロードしない)。
 - `api/`: `knowledge/`をビルド後に読み取り専用で公開するFastAPIサービス(`app.py`)とそのデータ読み込み層(`store.py`)。Builderパイプラインとは完全に別プロセスで動く(`cli.py`の`serve`コマンド)。bim-aiagent01側は`backend/src/backend/legal_mcp/client.py`からこのAPIをHTTPで呼ぶだけで、埋め込みモデル等の重い依存を持ち込まない(`archicad_mcp`と同じ「別サービス+HTTPクライアント」構成)。エンドポイント: `/health` `/laws` `/search`(`backend=chroma|pgvector`) `/article` `/tree/{law_id}` `/rules` `/reference`。
 
 ### pgvector(任意)
@@ -57,6 +59,7 @@ ChromaDBを置き換えるものではなく、既存のPostgreSQL(`storage/post
 - 埋め込み次元は`pgvector_writer.py`の`EMBEDDING_DIMENSION = 768`に**ハードコード**している(`intfloat/multilingual-e5-base`の次元数)。埋め込みモデルを変更する場合はここも合わせて変更し、テーブルを作り直す必要がある。
 - `pipeline.py`は埋め込みを1回だけ計算(`compute_embedded_chunks()`)し、ChromaDB(`VectorIndexWriter.write_chunks()`)とpgvector(`PgVectorWriter.write_chunks()`、`use_db=True`かつ接続できた場合のみ)の両方に同じ結果を書き込む。
 - `/search`は既定で`backend=chroma`(常に使える)。`backend=pgvector`を明示した場合のみPostgreSQLへ接続し、失敗時はChromaDBへの自動フォールバックはせず`503`を返す(呼び出し元に選択させる機能なので失敗を隠さない設計)。
+- `build all`時に(`use_db=True`かつ接続できれば)自動でpgvectorへも書き込まれるが、`legal-knowledge-builder load`で`knowledge/`のファイルから後追いで投入することもできる(`package/loader.py`の`load_embedded_chunks()`がChromaDBから埋め込みを読み出すので埋め込みモデルは不要)。
 
 ## テストのパターン
 
