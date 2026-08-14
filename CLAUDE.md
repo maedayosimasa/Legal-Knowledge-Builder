@@ -73,6 +73,16 @@ ChromaDBを置き換えるものではなく、既存のPostgreSQL(`storage/post
 - `/search`は既定で`backend=chroma`(常に使える)。`backend=pgvector`を明示した場合のみPostgreSQLへ接続し、失敗時はChromaDBへの自動フォールバックはせず`503`を返す(呼び出し元に選択させる機能なので失敗を隠さない設計)。
 - `build all`時に(`use_db=True`かつ接続できれば)自動でpgvectorへも書き込まれるが、`legal-knowledge-builder load`で`knowledge/`のファイルから後追いで投入することもできる(`package/loader.py`の`load_embedded_chunks()`がChromaDBから埋め込みを読み出すので埋め込みモデルは不要)。
 
+### `serve`のコンテナ化(2026-08-14追加)
+
+これまで検索API(`uv run legal-knowledge-builder serve`)自体はコンテナ化されておらず、`docker-compose.yml`はpostgres/neo4j(いずれも任意)のみを定義していた。bim-aiagent01をAWS EC2へデプロイする検討(2つのプロジェクトを1台のEC2に同居させる案)の一環として、`serve`用の`Dockerfile`と`docker-compose.yml`への`legal-knowledge-builder`サービスを追加した。
+
+- `Dockerfile`: bim-aiagent01の`backend/Dockerfile`と同じ最小構成(`python:3.12-slim` + `uv sync`)。`CMD`は`uv run legal-knowledge-builder serve --host 0.0.0.0`(既定の`127.0.0.1`のままだとコンテナ外からアクセスできないため)。`/health`エンドポイントを使った`HEALTHCHECK`を追加した。
+- `.dockerignore`: `knowledge/`(Knowledge Package)と`data/source_xml/`(OneDrive依存のingest元データ)をビルドコンテキストから除外している。**`knowledge/`は`.gitignore`済みでOneDrive上のWindowsパスに依存するingestパイプラインでしか生成できず、EC2上のLinuxコンテナでは再生成できない**(このリポジトリの成果物の中で唯一「消えたら復元不可能」なデータ)。そのためイメージに焼き込まず、`docker-compose.yml`の`legal-knowledge-builder`サービスで`./knowledge:/app/knowledge`としてホスト側ディレクトリをbind mountする運用にした(デプロイ先(EC2等)には、WSL側で`build all`済みの`knowledge/`をあらかじめ`rsync`/`scp`等で転送しておく必要がある)。この方式ならknowledge/を更新するたびにDockerイメージを再ビルドする必要がない(ディレクトリを同期し直すだけでコンテナに反映される)。
+- `legal-knowledge-builder`サービスにはpostgres/neo4j用の環境変数を渡していない。`/search`等の既定の検索経路(`backend=chroma`)はファイルベースのChromaDB PersistentClientのみで完結しpostgres/neo4jへは接続しないこと、加えて`.env.example`の`POSTGRES_HOST`等はホストで直接`uv run`するCLI(ingest/build)がdocker-composeのpostgres/neo4jへポートマッピング越しに繋ぐ用途の値(`POSTGRES_HOST=localhost`)を前提にしており、これをそのまま`legal-knowledge-builder`コンテナへ渡すと「コンテナ内から見たlocalhost」(自分自身)を指してしまい接続できない、という2つの理由による。postgres/neo4jへの書き込みが必要な処理(`build`/`ingest`)は引き続きホスト側から`uv run`する運用を前提とする。
+- 実際のビルド・起動確認はこの開発環境からはDocker CLIが使えず(WSL側にDocker統合が無効)行えていない。EC2デプロイ時に`docker compose build legal-knowledge-builder && docker compose up legal-knowledge-builder`で疎通確認が必要。
+- bim-aiagent01との連携方法(共有ネットワーク経由での接続、docker-compose.ymlの統合可否の検討)は`bim-aiagent01`リポジトリ側の`deployment/`(新規、EC2デプロイ専用の第3のディレクトリ)を参照。
+
 ### メタデータ拡張(2026-08-10改修: source_url/is_repealed/DELEGATES_TO/Modality拡張/CategoricalCondition)
 
 ユーザー提案の5層メタデータ構成(①資料②構造③意味④BIM対応⑤検索)と現状実装を比較した結果に基づく追加。DBは接続不要、ネットワーク接続も不要(すべてXML本文の解析かlaw_idからの決定的な文字列生成のみ)。

@@ -1,5 +1,30 @@
 services:
 
+  # knowledge/ を読み取り専用で公開する検索API(`uv run legal-knowledge-builder
+  # serve`)。knowledge/はビルド成果物でOneDrive依存のingestパイプラインでしか
+  # 再生成できないため、イメージには焼き込まずホスト側のディレクトリをbind
+  # mountする(Dockerfile/.dockerignore参照)。
+  #
+  # postgres/neo4j用の環境変数はあえて渡していない: serveが公開する検索API
+  # (/search等)の既定経路(backend=chroma)はファイルベースのChromaDB
+  # PersistentClientのみで完結し、postgres/neo4jへは接続しない
+  # (config.py/api/app.py参照)。加えて.env.example の POSTGRES_HOST 等は
+  # 「ホストで直接`uv run`するCLI(ingest/build)からdocker-composeのpostgres/
+  # neo4jへポートマッピング経由で繋ぐ」用途の値(POSTGRES_HOST=localhost)を
+  # 前提にしており、これをそのままこのコンテナに渡すと「コンテナ内から見た
+  # localhost」(=自分自身)を指してしまい接続できない。postgres/neo4jへの
+  # 書き込みが必要な処理はこの`serve`コンテナではなく引き続きホスト側の
+  # `uv run legal-knowledge-builder build/ingest`から行う運用を前提とする。
+  legal-knowledge-builder:
+    build:
+      context: .
+    container_name: lkb_serve
+    ports:
+      - "8100:8100"
+    volumes:
+      - ./knowledge:/app/knowledge
+    restart: unless-stopped
+
   # ビルド時にTree/Reference/Rule/Metadataをリレーショナルに書き込む先。
   # 未接続でもパイプライン(knowledge/へのファイル出力)は完走する
   # (src/legal_knowledge_builder/storage/postgres.py 参照)。

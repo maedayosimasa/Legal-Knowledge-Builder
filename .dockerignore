@@ -1,0 +1,19 @@
+# Knowledge Package(ビルド成果物)。デプロイ時にホスト側からbind mountする
+# 運用のため、イメージには焼き込まない(Dockerfile参照)。
+/knowledge/
+
+# OneDrive依存のingest元データ。ビルドコンテキストに含める必要がない
+# (巨大・Windows専用パス前提のため、そもそもEC2では再現できない)。
+/data/source_xml/
+
+.venv/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+*.egg-info/
+.coverage
+.git/
+.gitignore
+/postgres_data/
+/neo4j_data/
+.env
