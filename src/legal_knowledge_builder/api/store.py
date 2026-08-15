@@ -114,6 +114,14 @@ class KnowledgeStore:
             self._rules[law_id] = [Rule.model_validate(d) for d in data]
         return self._rules[law_id]
 
+    def get_rules_by_concept(self, concept_id: str) -> list[Rule]:
+        """全法令を横断してconcept_idに紐づくRuleを集める(law_id指定不要)。
+
+        bim-aiagent01のRule Engineが「この概念に関する法令Ruleを全部見せてほしい」
+        という使い方をするため(概念がどの法令に属するかは呼び出し側は知らない)。
+        """
+        return [rule for law in self.laws for rule in self.get_rules(law.law_id) if concept_id in rule.concept_ids]
+
     @property
     def ontology(self) -> Ontology:
         if self._ontology is None:

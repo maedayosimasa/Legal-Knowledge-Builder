@@ -172,6 +172,14 @@ def get_rules(
     return rules
 
 
+@app.get("/rules/by_concept", response_model=list[Rule])
+def get_rules_by_concept(concept_id: str = Query(...)) -> list[Rule]:
+    """law_idを指定せず、全法令を横断してconcept_idに紐づくRuleを返す
+    (bim-aiagent01のRule EngineがBIM Concept→法令Ruleを引く際に使う)。
+    """
+    return store.get_rules_by_concept(concept_id)
+
+
 @app.get("/concepts", response_model=list[ConceptNode])
 def list_concepts(
     has_bim_mapping: bool = Query(

@@ -113,6 +113,14 @@ def test_rules_endpoint(client):
     assert isinstance(response.json(), list)
 
 
+def test_rules_by_concept_endpoint_does_not_require_law_id(client):
+    response = client.get("/rules/by_concept", params={"concept_id": "road"})
+    assert response.status_code == 200
+    rules = response.json()
+    assert isinstance(rules, list)
+    assert all("road" in r["concept_ids"] for r in rules)
+
+
 def test_concepts_endpoint_returns_all_seed_concepts(client):
     response = client.get("/concepts")
     assert response.status_code == 200
