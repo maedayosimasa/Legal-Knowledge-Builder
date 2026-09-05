@@ -77,3 +77,4 @@ jobs:
             echo "Deploy failed with status: $STATUS"
             exit 1
           fi
+
